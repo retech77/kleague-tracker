@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>K리그 직관 트래커</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --primary: #B51924;
+      --secondary: #111111;
+    }
+    * {
+      -webkit-tap-highlight-color: transparent;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Apple SD Gothic Neo", sans-serif;
+      background-color: #e2e8f0;
+      color: #0f172a;
+      margin: 0;
+    }
+    .mobile-shell {
+      max-width: 430px;
+      min-height: 100vh;
+      margin: 0 auto;
+      background-color: #f8fafc;
+      box-shadow: 0 20px 50px rgba(15, 23, 42, 0.15);
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+    .app-header {
+      background: linear-gradient(145deg, var(--secondary) 0%, var(--primary) 140%);
+      color: #ffffff;
+    }
+    .theme-bg {
+      background-color: var(--primary);
+    }
+    .theme-text {
+      color: var(--primary);
+    }
+    .theme-border {
+      border-color: var(--primary);
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="K리그 직관">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#B51924">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icon.svg">
+</head>
+<body>
+
+  <div class="mobile-shell">
+    <!-- 상단 앱 헤더 -->
+    <header class="app-header px-4 pt-5 pb-4 rounded-b-3xl shadow-md sticky top-0 z-30 transition-all duration-300">
+      <!-- 최상단 상태 & 동기화 -->
+      <div class="flex items-center justify-between mb-3">
+        <div class="flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          <span id="data-source-badge" class="text-[11px] font-medium text-white/80">데이터 동기화 대기</span>
+        </div>
+        <button id="sync-now-btn" class="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 active:scale-95 transition flex items-center gap-1">
+          <span>🔄 새로고침</span>
+        </button>
+      </div>
+
+      <!-- 구단 프로필 & 리그 필터 -->
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div id="team-emblem" class="w-11 h-11 rounded-2xl flex items-center justify-center font-black text-[11px] tracking-tighter bg-white/15 border border-white/25 shrink-0 shadow-inner">
+            SEOUL
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-1">
+              <select id="team-select" class="bg-transparent text-white font-extrabold text-lg tracking-tight focus:outline-none cursor-pointer truncate max-w-[185px]">
+              </select>
+              <span class="text-white/70 text-xs">▾</span>
+            </div>
+            <div class="flex items-center gap-1.5 mt-0.5">
+              <select id="league-select" class="bg-white/15 text-white text-[11px] font-semibold rounded-md px-2 py-0.5 focus:outline-none">
+                <option value="ALL" class="text-slate-900">전체 구단 (29팀)</option>
+                <option value="K1" class="text-slate-900">K리그1</option>
+                <option value="K2" class="text-slate-900">K리그2</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- 연도/시즌 선택 드롭다운 -->
+        <select id="season-select" class="bg-white/15 backdrop-blur-xs text-white text-xs font-extrabold px-2.5 py-1.5 rounded-xl border border-white/25 focus:outline-none cursor-pointer shrink-0">
+          <option value="2026" class="text-slate-900">2026 시즌</option>
+        </select>
+      </div>
+
+      <!-- 대분류 세그먼트 컨트롤: K리그 vs 컵 / ACL -->
+      <div class="grid grid-cols-2 gap-1.5 bg-black/25 p-1 rounded-2xl mt-4">
+        <button id="mode-league-btn" data-mode="LEAGUE" class="mode-btn py-2 rounded-xl text-xs font-extrabold bg-white text-slate-900 shadow-sm transition">
+          K리그
+        </button>
+        <button id="mode-cup-btn" data-mode="CUP" class="mode-btn py-2 rounded-xl text-xs font-bold text-white/85 hover:text-white transition">
+          컵 / ACL
+        </button>
+      </div>
+
+      <!-- 대분류에 따라 동적으로 바뀌는 세부 필터 칩 -->
+      <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar mt-3" id="sub-tabs">
+      </div>
+    </header>
+
+    <!-- 메인 스크롤 영역 -->
+    <main class="flex-1 px-4 py-4 space-y-3.5 pb-20">
+
+      <!-- 요약 스탯 카드 (2단 컴팩트) -->
+      <section class="grid grid-cols-2 gap-2.5">
+        <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-100">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-[11px] font-bold text-slate-400">팀 공식 성적</span>
+            <span id="team-record-badge" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">0경기</span>
+          </div>
+          <div id="team-winrate" class="text-2xl font-black text-slate-900 tracking-tight">0.0%</div>
+          <div id="team-wdl" class="text-xs font-bold text-slate-600 mt-0.5">0승 0무 0패</div>
+          <div class="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+            <span>승점 <strong id="team-points" class="text-slate-800">0</strong></span>
+            <span>득실 <strong id="team-goals" class="text-slate-800">0/0</strong></span>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-100 relative overflow-hidden">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-[11px] font-bold theme-text">내 직관 성적</span>
+            <span id="fairy-badge" class="hidden text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">✨승리요정</span>
+          </div>
+          <div class="grid grid-cols-2 gap-1.5 items-baseline">
+            <div>
+              <div class="text-[10px] font-bold text-slate-400">승률</div>
+              <div id="my-winrate" class="text-lg font-black theme-text tracking-tight leading-tight">0.0%</div>
+            </div>
+            <div class="border-l border-slate-100 pl-2">
+              <div class="text-[10px] font-bold text-slate-400">패율</div>
+              <div id="my-lossrate" class="text-lg font-black text-rose-500 tracking-tight leading-tight">0.0%</div>
+            </div>
+          </div>
+          <div class="flex items-center justify-between mt-1">
+            <span id="my-wdl" class="text-xs font-bold text-slate-700">0승 0무 0패</span>
+            <span id="winrate-diff" class="text-[10px] font-bold text-slate-400">0.0%p</span>
+          </div>
+          <div class="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+            <span>직관 <strong id="my-attend-count" class="text-slate-800">0</strong>/<span id="total-finished-count">0</span></span>
+            <span id="my-home-away" class="font-medium">홈0 · 원정0</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 직관 승·무·패 분포 & 팀 승률 비교 바 -->
+      <section class="bg-white rounded-2xl px-4 py-3 shadow-sm border border-slate-100 space-y-2">
+        <div class="flex items-center justify-between text-[11px] font-bold">
+          <span class="text-slate-600">내 직관 승·무·패 비율</span>
+          <div class="flex items-center gap-2 text-[10px]">
+            <span class="text-emerald-600 font-extrabold" id="legend-win">승 0%</span>
+            <span class="text-slate-400 font-bold" id="legend-draw">무 0%</span>
+            <span class="text-rose-500 font-extrabold" id="legend-loss">패 0%</span>
+          </div>
+        </div>
+        <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden flex">
+          <div id="bar-my-win" class="h-full bg-emerald-500 transition-all duration-300" style="width: 0%"></div>
+          <div id="bar-my-draw" class="h-full bg-slate-300 transition-all duration-300" style="width: 0%"></div>
+          <div id="bar-my-loss" class="h-full bg-rose-500 transition-all duration-300" style="width: 0%"></div>
+        </div>
+        <div class="flex items-center justify-between text-[10px] text-slate-400 pt-0.5">
+          <span>팀 전체 승률 <strong id="bar-team-label" class="text-slate-600">0.0%</strong></span>
+          <span class="theme-text font-bold">직관 참여율 <span id="my-attend-rate">0%</span></span>
+        </div>
+      </section>
+
+      <!-- 경기 리스트 컨트롤 헤더 -->
+      <div class="flex items-center justify-between pt-1">
+        <div class="flex items-center gap-1.5">
+          <h2 class="text-sm font-extrabold text-slate-800">경기 일정</h2>
+          <span id="match-list-count" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-200/70 text-slate-600">0</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button id="bulk-attend-btn" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 active:scale-95 transition">
+            ✓ 전체직관
+          </button>
+          <button id="filter-attended-only" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-white border border-slate-200 text-slate-600 transition">
+            직관만
+          </button>
+          <button id="sort-order-btn" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-white border border-slate-200 text-slate-600 transition">
+            오름차순 ↑
+          </button>
+        </div>
+      </div>
+
+      <!-- 모바일 카드형 경기 리스트 -->
+      <section id="match-list-container" class="space-y-2">
+      </section>
+
+    </main>
+
+    <!-- 하단 모바일 탭 바 -->
+    <nav class="sticky bottom-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 px-6 py-2.5 flex items-center justify-around text-[11px] font-bold text-slate-400">
+      <button onclick="window.scrollTo({top:0, behavior:'smooth'})" class="flex flex-col items-center gap-0.5 theme-text">
+        <span class="text-base">🏟️</span>
+        <span>경기·직관</span>
+      </button>
+      <button id="bottom-attend-toggle" class="flex flex-col items-center gap-0.5 hover:text-slate-700 transition">
+        <span class="text-base">🎟️</span>
+        <span>내 직관기록</span>
+      </button>
+      <button id="bottom-sync-btn" class="flex flex-col items-center gap-0.5 hover:text-slate-700 transition">
+        <span class="text-base">⚡</span>
+        <span>실시간갱신</span>
+      </button>
+    </nav>
+  </div>
+
+  <script>
+    const TEAMS = [
+      { id: "fc_seoul", name: "FC서울", short: "SEOUL", league: "K1", primary: "#B51924", secondary: "#111111" },
+      { id: "ulsan_hd", name: "울산 HD", short: "ULSAN", league: "K1", primary: "#004098", secondary: "#0B2240" },
+      { id: "jeonbuk", name: "전북 현대", short: "JEONBUK", league: "K1", primary: "#006633", secondary: "#0B291A" },
+      { id: "pohang", name: "포항 스틸러스", short: "POHANG", league: "K1", primary: "#C8102E", secondary: "#18181B" },
+      { id: "gangwon", name: "강원FC", short: "GANGWON", league: "K1", primary: "#DF4601", secondary: "#004B36" },
+      { id: "gimcheon", name: "김천 상무", short: "GIMCHEON", league: "K1", primary: "#C8102E", secondary: "#1E293B" },
+      { id: "daejeon", name: "대전 하나", short: "DAEJEON", league: "K1", primary: "#8B1D41", secondary: "#005A4E" },
+      { id: "gwangju", name: "광주FC", short: "GWANGJU", league: "K1", primary: "#E31937", secondary: "#211D1E" },
+      { id: "jeju", name: "제주 SK", short: "JEJU", league: "K1", primary: "#F37321", secondary: "#1E293B" },
+      { id: "anyang", name: "FC안양", short: "ANYANG", league: "K1", primary: "#522398", secondary: "#18181B" },
+      { id: "incheon", name: "인천 유나이티드", short: "INCHEON", league: "K1", primary: "#003876", secondary: "#111827" },
+      { id: "bucheon", name: "부천FC", short: "BUCHEON", league: "K1", primary: "#D71920", secondary: "#18181B" },
+      { id: "suwon_bluewings", name: "수원삼성", short: "SUWON", league: "K2", primary: "#004EA2", secondary: "#0B2240" },
+      { id: "suwon_fc", name: "수원FC", short: "SUWON FC", league: "K2", primary: "#002B5C", secondary: "#D71920" },
+      { id: "daegu", name: "대구FC", short: "DAEGU", league: "K2", primary: "#3898EC", secondary: "#0F2A4A" },
+      { id: "seoul_eland", name: "서울 이랜드", short: "SEOUL E", league: "K2", primary: "#00205B", secondary: "#7C6228" },
+      { id: "busan", name: "부산 아이파크", short: "BUSAN", league: "K2", primary: "#D71920", secondary: "#18181B" },
+      { id: "jeonnam", name: "전남 드래곤즈", short: "JEONNAM", league: "K2", primary: "#E5A100", secondary: "#111827" },
+      { id: "gimpo", name: "김포FC", short: "GIMPO", league: "K2", primary: "#004B36", secondary: "#18181B" },
+      { id: "seongnam", name: "성남FC", short: "SEONGNAM", league: "K2", primary: "#18181B", secondary: "#334155" },
+      { id: "chungnam_asan", name: "충남아산", short: "ASAN", league: "K2", primary: "#003B70", secondary: "#1E293B" },
+      { id: "gyeongnam", name: "경남FC", short: "GYEONGNAM", league: "K2", primary: "#E31B23", secondary: "#1E293B" },
+      { id: "chungbuk_cheongju", name: "충북청주", short: "CHEONGJU", league: "K2", primary: "#003B70", secondary: "#9F1239" },
+      { id: "cheonan", name: "천안시티FC", short: "CHEONAN", league: "K2", primary: "#0072CE", secondary: "#0F172A" },
+      { id: "ansan", name: "안산 그리너스", short: "ANSAN", league: "K2", primary: "#00843D", secondary: "#064E3B" },
+      { id: "hwaseong", name: "화성FC", short: "HWASEONG", league: "K2", primary: "#EA580C", secondary: "#1E293B" },
+      { id: "k40", name: "파주 프런티어", short: "PAJU", league: "K2", primary: "#0033A0", secondary: "#0F172A" },
+      { id: "k41", name: "김해 FC", short: "GIMHAE", league: "K2", primary: "#005BAC", secondary: "#1E293B" },
+      { id: "k42", name: "용인 FC", short: "YONGIN", league: "K2", primary: "#006838", secondary: "#0F172A" }
+    ];
+
+    // 대분류별 세부 탭 구성
+    const SUB_TAB_CONFIG = {
+      LEAGUE: [
+        { id: "REG_SPLIT", label: "정규+스플릿" },
+        { id: "REGULAR", label: "정규 라운드" },
+        { id: "SPLIT", label: "스플릿 / PO" }
+      ],
+      CUP: [
+        { id: "ALL_CUPS", label: "전체" },
+        { id: "KOREA_CUP", label: "코리아컵" },
+        { id: "ACLE", label: "ACLE" },
+        { id: "ACL2", label: "ACL2" }
+      ]
+    };
+
+    const LEAGUE_SEASONS = ["2026", "2025", "2024"]; // 2026 ~ 2012
+    const CUP_SEASONS = ["2026-27", "2025"]; // 2026-27, 2025 ~ 2012
+
+    let allMatches = [];
+    let selectedLeague = "ALL";
+    let selectedTeamId = "fc_seoul";
+    let selectedMode = "LEAGUE"; // "LEAGUE" | "CUP"
+    let selectedSeason = "2026";
+    let selectedSubTab = "REG_SPLIT";
+
+    function syncSeasonOptions() {
+      const sel = document.getElementById("season-select");
+      const list = selectedMode === "LEAGUE" ? LEAGUE_SEASONS : CUP_SEASONS;
+
+      if (!list.includes(selectedSeason)) {
+        if (selectedSeason === "2026" && list.includes("2026-27")) selectedSeason = "2026-27";
+        else if (selectedSeason === "2026-27" && list.includes("2026")) selectedSeason = "2026";
+        else selectedSeason = list[0];
+      }
+
+      sel.innerHTML = list.map(s => {
+        const suffix = (selectedMode === "CUP" && Number(s) <= 2023) ? " (FA컵)" : " 시즌";
+        return `<option value="${s}" class="text-slate-900" ${s === selectedSeason ? "selected" : ""}>${s}${suffix}</option>`;
+      }).join("");
+    }
+    let attendedOnly = false;
+    let sortAsc = true;
+    let attendedIds = new Set(JSON.parse(localStorage.getItem("kleague_attended_ids") || "[]"));
+    let currentFilteredMatches = [];
+
+    const leagueSelect = document.getElementById("league-select");
+    const teamSelect = document.getElementById("team-select");
+    const subTabsContainer = document.getElementById("sub-tabs");
+
+    function applyTeamTheme(team) {
+      document.documentElement.style.setProperty("--primary", team.primary);
+      document.documentElement.style.setProperty("--secondary", team.secondary);
+      document.getElementById("team-emblem").textContent = team.short;
+    }
+
+    function populateTeamSelect() {
+      const filteredTeams = selectedLeague === "ALL"
+        ? TEAMS
+        : TEAMS.filter(t => t.league === selectedLeague);
+
+      teamSelect.innerHTML = filteredTeams
+        .map(t => `<option value="${t.id}" class="text-slate-900">${t.name}</option>`)
+        .join("");
+
+      if (!filteredTeams.some(t => t.id === selectedTeamId) && filteredTeams.length > 0) {
+        selectedTeamId = filteredTeams[0].id;
+      }
+      teamSelect.value = selectedTeamId;
+      applyTeamTheme(TEAMS.find(t => t.id === selectedTeamId) || TEAMS[0]);
+    }
+
+    function renderSubTabs() {
+      const tabs = SUB_TAB_CONFIG[selectedMode];
+      if (!tabs.some(t => t.id === selectedSubTab)) {
+        selectedSubTab = tabs[0].id;
+      }
+
+      subTabsContainer.innerHTML = tabs.map(t => {
+        const active = t.id === selectedSubTab;
+        return `
+          <button
+            data-sub="${t.id}"
+            class="sub-tab-btn shrink-0 px-3.5 py-1.5 rounded-full text-xs transition ${
+              active
+                ? "font-extrabold bg-white text-slate-900 shadow-sm"
+                : "font-semibold bg-white/15 text-white/90 hover:bg-white/25"
+            }">
+            ${t.label}
+          </button>
+        `;
+      }).join("");
+
+      document.querySelectorAll(".sub-tab-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          selectedSubTab = btn.dataset.sub;
+          renderSubTabs();
+          renderAll();
+        });
+      });
+    }
+
+    function renderAll() {
+      const teamMatches = allMatches.filter(m => {
+        if (m.teamId !== selectedTeamId) return false;
+
+        if (selectedMode === "LEAGUE") {
+          if (m.season !== selectedSeason) return false;
+          if (selectedSubTab === "REG_SPLIT") return m.competition === "REGULAR" || m.competition === "SPLIT";
+          return m.competition === selectedSubTab;
+        } else {
+          const isCupComp = (m.competition === "KOREA_CUP" || m.competition === "ACLE" || m.competition === "ACL2");
+          if (!isCupComp) return false;
+
+          // ACL은 2025-26, 2026-27 추춘제 시즌 키와 매칭 / 코리아컵은 2012~2025 및 2026-27 매칭
+          let seasonMatch = (m.season === selectedSeason);
+          if (!seasonMatch && (m.competition === "ACLE" || m.competition === "ACL2")) {
+            if (selectedSeason === "2025" && m.season === "2025-26") seasonMatch = true;
+          }
+          if (!seasonMatch) return false;
+          if (selectedSubTab === "ALL_CUPS") return true;
+          return m.competition === selectedSubTab;
+        }
+      });
+
+      teamMatches.sort((a, b) => {
+        const cmp = a.date.localeCompare(b.date) || (a.time || "").localeCompare(b.time || "");
+        return sortAsc ? cmp : -cmp;
+      });
+
+      const finishedMatches = teamMatches.filter(m => m.status === "FINISHED" && m.myScore !== null && m.oppScore !== null);
+
+      let tW = 0, tD = 0, tL = 0, tGF = 0, tGA = 0;
+      finishedMatches.forEach(m => {
+        tGF += m.myScore;
+        tGA += m.oppScore;
+        if (m.myScore > m.oppScore) tW++;
+        else if (m.myScore === m.oppScore) tD++;
+        else tL++;
+      });
+
+      const tTotal = finishedMatches.length;
+      const tPoints = tW * 3 + tD;
+      const tWinRate = tTotal > 0 ? (tW / tTotal) * 100 : 0;
+
+      document.getElementById("team-record-badge").textContent = `종료 ${tTotal}`;
+      document.getElementById("team-wdl").textContent = `${tW}승 ${tD}무 ${tL}패`;
+      document.getElementById("team-winrate").textContent = `${tWinRate.toFixed(1)}%`;
+      document.getElementById("team-points").textContent = `${tPoints}점`;
+      document.getElementById("team-goals").textContent = `${tGF}/${tGA}`;
+
+      const myFinished = finishedMatches.filter(m => attendedIds.has(m.id));
+      let mW = 0, mD = 0, mL = 0, mHome = 0, mAway = 0;
+      myFinished.forEach(m => {
+        if (m.venue === "HOME") mHome++;
+        else mAway++;
+        if (m.myScore > m.oppScore) mW++;
+        else if (m.myScore === m.oppScore) mD++;
+        else mL++;
+      });
+
+      const mTotal = myFinished.length;
+      const mWinRate = mTotal > 0 ? (mW / mTotal) * 100 : 0;
+      const mDrawRate = mTotal > 0 ? (mD / mTotal) * 100 : 0;
+      const mLossRate = mTotal > 0 ? (mL / mTotal) * 100 : 0;
+      const tLossRate = tTotal > 0 ? (tL / tTotal) * 100 : 0;
+      const attendRate = tTotal > 0 ? (mTotal / tTotal) * 100 : 0;
+      const diff = mWinRate - tWinRate;
+
+      document.getElementById("my-attend-rate").textContent = `${attendRate.toFixed(0)}%`;
+      document.getElementById("my-attend-count").textContent = mTotal;
+      document.getElementById("total-finished-count").textContent = tTotal;
+      document.getElementById("my-wdl").textContent = `${mW}승 ${mD}무 ${mL}패`;
+      document.getElementById("my-winrate").textContent = `${mWinRate.toFixed(1)}%`;
+      document.getElementById("my-lossrate").textContent = `${mLossRate.toFixed(1)}%`;
+      document.getElementById("my-home-away").textContent = `홈${mHome} · 원정${mAway}`;
+
+      const diffEl = document.getElementById("winrate-diff");
+      if (mTotal === 0) {
+        diffEl.textContent = "0.0%p";
+        diffEl.className = "text-[10px] font-bold text-slate-400";
+      } else if (diff >= 0) {
+        diffEl.textContent = `팀 대비 +${diff.toFixed(1)}%p`;
+        diffEl.className = "text-[10px] font-bold text-emerald-600";
+      } else {
+        diffEl.textContent = `팀 대비 ${diff.toFixed(1)}%p`;
+        diffEl.className = "text-[10px] font-bold text-rose-500";
+      }
+
+      // 재미 직관 칭호 배지 판정 (2경기 이상 종료 직관 시)
+      const fairyBadge = document.getElementById("fairy-badge");
+      if (mTotal >= 2) {
+        fairyBadge.classList.remove("hidden");
+        if (mLossRate >= 50 || (mLossRate > tLossRate + 10 && mL > mW)) {
+          fairyBadge.textContent = "💀패배요정";
+          fairyBadge.className = "text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700";
+        } else if (mWinRate > tWinRate || mWinRate >= 60) {
+          fairyBadge.textContent = "✨승리요정";
+          fairyBadge.className = "text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800";
+        } else if (mDrawRate > mWinRate && mDrawRate > mLossRate) {
+          fairyBadge.textContent = "🤝무승부제조기";
+          fairyBadge.className = "text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-slate-200 text-slate-700";
+        } else {
+          fairyBadge.textContent = "⚖️인간균형추";
+          fairyBadge.className = "text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-sky-100 text-sky-700";
+        }
+      } else {
+        fairyBadge.classList.add("hidden");
+      }
+
+      document.getElementById("bar-my-win").style.width = `${mWinRate}%`;
+      document.getElementById("bar-my-draw").style.width = `${mDrawRate}%`;
+      document.getElementById("bar-my-loss").style.width = `${mLossRate}%`;
+      document.getElementById("legend-win").textContent = `승 ${mWinRate.toFixed(0)}%`;
+      document.getElementById("legend-draw").textContent = `무 ${mDrawRate.toFixed(0)}%`;
+      document.getElementById("legend-loss").textContent = `패 ${mLossRate.toFixed(0)}%`;
+      document.getElementById("bar-team-label").textContent = `${tWinRate.toFixed(1)}%`;
+
+      const displayMatches = attendedOnly
+        ? teamMatches.filter(m => attendedIds.has(m.id))
+        : teamMatches;
+
+      currentFilteredMatches = teamMatches;
+      document.getElementById("match-list-count").textContent = `${displayMatches.length}`;
+
+      // 전체직관 버튼 상태 동기화 (현재 탭의 종료된 경기가 모두 체크되어 있으면 해제 모드로 표시)
+      const bulkBtn = document.getElementById("bulk-attend-btn");
+      const targetPool = finishedMatches.length > 0 ? finishedMatches : teamMatches;
+      const allChecked = targetPool.length > 0 && targetPool.every(m => attendedIds.has(m.id));
+      if (allChecked) {
+        bulkBtn.textContent = "✕ 전체해제";
+        bulkBtn.className = "text-[11px] font-bold px-2.5 py-1 rounded-full theme-bg text-white active:scale-95 transition";
+      } else {
+        bulkBtn.textContent = "✓ 전체직관";
+        bulkBtn.className = "text-[11px] font-bold px-2.5 py-1 rounded-full bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 active:scale-95 transition";
+      }
+      const container = document.getElementById("match-list-container");
+
+      if (displayMatches.length === 0) {
+        container.innerHTML = `
+          <div class="bg-white rounded-2xl p-8 text-center text-xs text-slate-400 border border-slate-100">
+            해당 구분의 경기 일정이 없습니다.
+          </div>`;
+        return;
+      }
+
+      container.innerHTML = displayMatches.map(m => {
+        const isAttended = attendedIds.has(m.id);
+        const isFinished = m.status === "FINISHED" && m.myScore !== null;
+
+        let badgeHtml = `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">예정</span>`;
+        let scoreHtml = `<span class="text-xs font-bold text-slate-500">${m.time || '미정'}</span>`;
+
+        if (isFinished) {
+          scoreHtml = `<span class="text-sm font-black text-slate-900 tracking-tight">${m.myScore} : ${m.oppScore}</span>`;
+          if (m.myScore > m.oppScore) {
+            badgeHtml = `<span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">승</span>`;
+          } else if (m.myScore === m.oppScore) {
+            badgeHtml = `<span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-slate-200 text-slate-700">무</span>`;
+          } else {
+            badgeHtml = `<span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700">패</span>`;
+          }
+        }
+
+        const shortDate = m.date ? m.date.slice(5).replace("-", ".") : "";
+        const venueBadge = m.venue === "HOME"
+          ? `<span class="text-[10px] font-black px-1.5 py-0.5 rounded bg-slate-800 text-white">H</span>`
+          : `<span class="text-[10px] font-black px-1.5 py-0.5 rounded bg-slate-200 text-slate-600">A</span>`;
+
+        let subTag = "";
+        if (selectedMode === "LEAGUE") {
+          subTag = m.round ? `${m.round}R` : "리그";
+        } else {
+          const cupName = (Number(m.season) <= 2023) ? "FA컵" : "코리아컵";
+          subTag = m.competition === "KOREA_CUP" ? cupName : (m.competition === "ACLE" ? "ACLE" : "ACL2");
+        }
+
+        return `
+          <div class="bg-white rounded-2xl px-3.5 py-3 shadow-sm border ${isAttended ? 'theme-border bg-amber-50/20' : 'border-slate-100'} flex items-center justify-between gap-2 transition active:scale-[0.99]">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div class="text-center min-w-[46px] shrink-0">
+                <div class="text-xs font-extrabold text-slate-800">${shortDate}</div>
+                <div class="text-[10px] font-semibold text-slate-400 truncate max-w-[48px]">${subTag}</div>
+              </div>
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5">
+                  ${venueBadge}
+                  <span class="text-sm font-extrabold text-slate-900 truncate">vs ${m.opponent}</span>
+                </div>
+                <div class="text-[11px] text-slate-400 truncate mt-0.5">${m.stadium || m.competitionLabel}</div>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-2.5 shrink-0">
+              <div class="flex items-center gap-1.5">
+                ${badgeHtml}
+                ${scoreHtml}
+              </div>
+              <button
+                onclick="toggleAttend('${m.id}')"
+                class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-black border transition ${
+                  isAttended
+                    ? 'theme-bg text-white border-transparent shadow-sm'
+                    : 'bg-slate-50 text-slate-400 border-slate-200 hover:bg-slate-100'
+                }"
+                title="직관 체크">
+                ${isAttended ? '✓' : '+'}
+              </button>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    window.toggleAttend = function(matchId) {
+      if (attendedIds.has(matchId)) {
+        attendedIds.delete(matchId);
+      } else {
+        attendedIds.add(matchId);
+      }
+      localStorage.setItem("kleague_attended_ids", JSON.stringify([...attendedIds]));
+      renderAll();
+    };
+
+    // 대분류 전환 (K리그 2026 <-> 2026-27 컵/ACLE/ACL2)
+    document.querySelectorAll(".mode-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        selectedMode = btn.dataset.mode;
+        document.querySelectorAll(".mode-btn").forEach(b => {
+          b.className = "mode-btn py-2 rounded-xl text-xs font-bold text-white/85 hover:text-white transition";
+        });
+        btn.className = "mode-btn py-2 rounded-xl text-xs font-extrabold bg-white text-slate-900 shadow-sm transition";
+        syncSeasonOptions();
+        renderSubTabs();
+        renderAll();
+      });
+    });
+
+    document.getElementById("season-select").addEventListener("change", (e) => {
+      selectedSeason = e.target.value;
+      renderAll();
+    });
+
+    leagueSelect.addEventListener("change", (e) => {
+      selectedLeague = e.target.value;
+      syncSeasonOptions();
+    populateTeamSelect();
+      renderAll();
+    });
+
+    teamSelect.addEventListener("change", (e) => {
+      selectedTeamId = e.target.value;
+      applyTeamTheme(TEAMS.find(t => t.id === selectedTeamId) || TEAMS[0]);
+      renderAll();
+    });
+
+    const toggleAttendedFilter = () => {
+      attendedOnly = !attendedOnly;
+      const btn = document.getElementById("filter-attended-only");
+      if (attendedOnly) {
+        btn.className = "text-[11px] font-bold px-2.5 py-1 rounded-full theme-bg text-white transition";
+      } else {
+        btn.className = "text-[11px] font-bold px-2.5 py-1 rounded-full bg-white border border-slate-200 text-slate-600 transition";
+      }
+      renderAll();
+    };
+
+    document.getElementById("bulk-attend-btn").addEventListener("click", () => {
+      const finishedPool = currentFilteredMatches.filter(m => m.status === "FINISHED" && m.myScore !== null);
+      const targetPool = finishedPool.length > 0 ? finishedPool : currentFilteredMatches;
+      if (targetPool.length === 0) return;
+
+      const allChecked = targetPool.every(m => attendedIds.has(m.id));
+      if (allChecked) {
+        targetPool.forEach(m => attendedIds.delete(m.id));
+      } else {
+        targetPool.forEach(m => attendedIds.add(m.id));
+      }
+      localStorage.setItem("kleague_attended_ids", JSON.stringify([...attendedIds]));
+      renderAll();
+    });
+
+    document.getElementById("filter-attended-only").addEventListener("click", toggleAttendedFilter);
+    document.getElementById("bottom-attend-toggle").addEventListener("click", toggleAttendedFilter);
+
+    document.getElementById("sort-order-btn").addEventListener("click", (e) => {
+      sortAsc = !sortAsc;
+      e.target.textContent = sortAsc ? "오름차순 ↑" : "내림차순 ↓";
+      renderAll();
+    });
+
+    async function loadLiveMatches() {
+      const badge = document.getElementById("data-source-badge");
+      const endpoints = ["/api/matches?t=" + Date.now(), "./matches.json?t=" + Date.now()];
+      for (const url of endpoints) {
+        try {
+          const res = await fetch(url);
+          if (!res.ok) continue;
+          const data = await res.json();
+          if (data && Array.isArray(data.matches)) {
+            allMatches = data.matches;
+            badge.textContent = `업데이트 · ${data.updatedAt ? data.updatedAt.slice(5, 16) : "최신"}`;
+            renderAll();
+            return;
+          }
+        } catch (e) {}
+      }
+      badge.textContent = "오프라인 / 데이터 로드 실패";
+    }
+
+    async function triggerSync() {
+      const btn = document.getElementById("sync-now-btn");
+      const badge = document.getElementById("data-source-badge");
+      btn.disabled = true;
+      btn.innerHTML = "<span>⏳ 수집중</span>";
+      badge.textContent = "최신 경기 결과 불러오는 중...";
+      try {
+        await fetch("/api/sync");
+        await loadLiveMatches();
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = "<span>🔄 새로고침</span>";
+      }
+    }
+
+    document.getElementById("sync-now-btn").addEventListener("click", triggerSync);
+    document.getElementById("bottom-sync-btn").addEventListener("click", triggerSync);
+
+    syncSeasonOptions();
+    populateTeamSelect();
+    renderSubTabs();
+    renderAll();
+    loadLiveMatches();
+  </script>
+</body>
+</html>
